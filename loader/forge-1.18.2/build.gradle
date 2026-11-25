@@ -1,0 +1,109 @@
+// Forge 1.18.2 adapter (Forge 40.x). Same structure as loader/forge-1.20.1, with one packaging
+// difference that matters at runtime: Gson is bundled and relocated (see the shadowJar block).
+// Requires normal internet access to maven.minecraftforge.net and Mojang's piston-meta - see
+// docs/ADDING_A_LOADER_VERSION.md.
+
+plugins {
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'org.parchmentmc.librarian.forgegradle' version '1.+'
+    id 'com.gradleup.shadow' version '8.3.6'
+}
+
+version = '0.1.7'
+group = 'dev.pluginsync.loader.forge'
+
+base {
+    archivesName = 'daedens-server-syncificator-forge-1.18.2'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'parchment', version: '2022.11.06-1.18.2'
+
+    runs {
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                daedens_server_syncificator {
+                    source sourceSets.main
+                }
+            }
+        }
+        server {
+            workingDirectory project.file('run-server')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                daedens_server_syncificator {
+                    source sourceSets.main
+                }
+            }
+        }
+    }
+}
+
+configurations {
+    // Gson that gets relocated into the shipped jar. Deliberately not part of `implementation`:
+    // compile and dev runs use the Gson Minecraft already provides, exactly like forge-1.20.1.
+    shade
+    // Consequence for dev runs (runClient/runServer): sync-core sees Minecraft's Gson 2.8.9 there, so
+    // reading PendingOperations (the Windows deferred-rename path) fails in dev only. The shipped jar
+    // carries the relocated 2.11 and is unaffected - test that path against build/libs, not runClient.
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.18.2-40.3.11'
+    implementation project(':sync-core')
+    // Gson alone: its errorprone-annotations dependency is compile-time only, and bundling it
+    // unrelocated would put a com.google.errorprone package in this jar - Forge's module layer
+    // refuses to boot if any other mod jar in the pack exports that same package.
+    shade('com.google.code.gson:gson:2.11.0') {
+        transitive = false
+    }
+}
+
+configurations.implementation {
+    exclude group: 'com.google.code.gson', module: 'gson'
+}
+
+// See forge-1.20.1/build.gradle: the root build sets org.gradle.configureondemand, so :sync-core's
+// sourceSets would otherwise resolve to nothing here and silently contribute zero classes.
+evaluationDependsOn(':sync-core')
+
+// The plain jar is an intermediate only: it has no Gson in it, so it would load and then fail the
+// first time sync-core reads a record. Keep it out of build/libs, which is what the release
+// workflow publishes, so the only jar there is the shaded one below.
+jar {
+    archiveClassifier = 'slim'
+    destinationDirectory = layout.buildDirectory.dir('slim')
+}
+
+// Minecraft 1.18.2 ships Gson 2.8.9, which cannot deserialize Java records (support arrived in
+// Gson 2.10). sync-core reads records back from disk - PendingOperations.Rename, the Windows
+// deferred-rename list that SyncProgressScreen loads before relaunching - so relying on the game's
+// Gson, as forge-1.20.1 does (1.20.1 ships 2.10.1), would fail exactly when a Windows client needs
+// to apply a locked mod update. Bundle 2.11.0 under a private package instead: Minecraft's own
+// com.google.gson is untouched, and the two copies can never meet on the module path.
+shadowJar {
+    archiveClassifier = ''
+    configurations = [project.configurations.shade]
+    from project(':sync-core').sourceSets.main.output
+    relocate 'com.google.gson', 'dev.pluginsync.shaded.gson'
+    exclude 'module-info.class', 'META-INF/versions/*/module-info.class', 'META-INF/maven/**'
+    // Same reason as forge-1.20.1's jar manifest: mods.toml's ${file.jarVersion} resolves against
+    // this, and ServerSelfUpdateScheduler reads it back as the running version.
+    manifest {
+        attributes(['Implementation-Version': project.version])
+    }
+}
+
+// Production Forge 1.18.2 runs on SRG names, so the shaded jar needs the same reobfuscation the
+// plain jar gets. reobfShadowJar rewrites build/libs/<name>.jar in place.
+reobf {
+    shadowJar {}
+}
+shadowJar.finalizedBy 'reobfShadowJar'
+assemble.dependsOn shadowJar

@@ -52,3 +52,26 @@ two that exist:
 
 None of this touches `sync-core`, the wire protocol, or the test suite - a new loader module is
 purely additive.
+
+## Going backwards: notes from the Forge 1.18.2 port
+
+`loader/forge-1.18.2` (Forge 40.x) is the first port to an *older* version. What changed besides
+the version pins (`[40,)`, `[1.18.2,1.18.3)`, Parchment `2022.11.06-1.18.2`):
+
+- **Gson.** Minecraft 1.18.2 ships Gson 2.8.9, which can't deserialize records (support arrived in
+  2.10), and `sync-core` reads `PendingOperations.Rename` back from disk on the Windows relaunch
+  path. The module therefore shades Gson 2.11 relocated to `dev.pluginsync.shaded.gson`
+  (`transitive = false`, so no unrelocated `com.google.errorprone` package ends up in the jar to
+  collide with another mod's on Forge's module layer) and reobfuscates the shaded jar
+  (`reobf { shadowJar {} }`). The plain jar is written to `build/slim` so `build/libs` - what the
+  release workflow publishes - only ever holds the shaded one.
+- **Rendering.** No `GuiGraphics`: `render` takes a `PoseStack`, and drawing goes through the
+  `GuiComponent` statics (`fill`, `drawString`, `drawCenteredString`) that `Screen` inherits.
+- **Text and widgets.** `new TextComponent(..)` instead of `Component.literal(..)`, and the
+  `new Button(x, y, w, h, label, onPress)` constructor instead of `Button.builder`. `EditBox` only
+  blinks its cursor when ticked, so `ClientConfigScreen.tick()` ticks its fields.
+- **Events and extension points.** `ScreenOpenEvent` (`getScreen`/`setScreen`) instead of
+  `ScreenEvent.Opening`, `ScreenEvent.InitScreenEvent.Post` / `DrawScreenEvent.Post` instead of
+  `Init.Post` / `Render.Post`, and `ConfigGuiHandler.ConfigGuiFactory` instead of
+  `ConfigScreenHandler.ConfigScreenFactory`.
+- **Self-update** matches only `daedens-server-syncificator-forge-1.18.2-*` release assets.

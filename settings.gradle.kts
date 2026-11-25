@@ -20,4 +20,5 @@ include("sync-core")
 // you're building somewhere without normal internet access to Mojang/Forge/NeoForge, comment
 // these back out; see docs/ADDING_A_LOADER_VERSION.md.
 include("loader:forge-1.20.1")
+include("loader:forge-1.18.2")
 include("loader:neoforge-1.21.1")
