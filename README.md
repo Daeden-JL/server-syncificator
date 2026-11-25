@@ -59,7 +59,13 @@ see [docs/ADDING_A_LOADER_VERSION.md](docs/ADDING_A_LOADER_VERSION.md).
    `"selfUpdateEnabled": false` to turn this off. See
    [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#selfupdateenabled-default-true---the-server-updates-itself).
 2. Restart the server. It now serves a manifest on `http://<publicHost>:<httpPort>/daedens-server-syncificator/v1/manifest`.
-3. **Client**: put the matching mod jar in the client's `mods` folder and launch once. The mod
+3. **Client**: the server hosts an install page at
+   `http://<publicHost>:<httpPort>/daedens-server-syncificator/v1/client`, with a zip that holds the
+   jar and a config already pointing at the server - extract it into the instance folder and skip
+   the rest of this step. On Forge 1.18.2, players who join without the mod get a clickable link to
+   that page in chat (`"joinMessageEnabled": false` turns it off).
+
+   Or by hand: put the matching mod jar in the client's `mods` folder and launch once. The mod
    writes `config/daedens-server-syncificator-client.json` and stays idle until you point it at a
    server, either by editing that file or in-game via **Mods > Daeden's Server Syncificator >
    Config**:

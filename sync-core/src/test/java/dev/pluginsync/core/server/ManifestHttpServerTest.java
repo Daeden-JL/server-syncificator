@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ManifestHttpServerTest {
 
@@ -106,5 +107,62 @@ class ManifestHttpServerTest {
         HttpResponse<byte[]> response = get(baseUrl, "/daedens-server-syncificator/v1/files/absent.jar");
 
         assertEquals(404, response.statusCode());
+    }
+
+    private String startServingWithInstallBundle(Path modsDir) throws IOException {
+        ClientInstallBundle bundle = new ClientInstallBundle(modsDir, "syncificator-", "Forge 1.18.2", "Test Server",
+                "127.0.0.1", 25585, () -> 25565);
+        server = new ManifestHttpServer("127.0.0.1", 0, modsDir, () -> SyncManifest.of("s", "", List.of()), bundle);
+        server.start();
+        return "http://127.0.0.1:" + server.port();
+    }
+
+    @Test
+    void servesTheInstallPageJarAndZip(@TempDir Path modsDir) throws Exception {
+        Files.writeString(modsDir.resolve("syncificator-0.2.0.jar"), "mod", StandardCharsets.UTF_8);
+        String baseUrl = startServingWithInstallBundle(modsDir);
+
+        HttpResponse<byte[]> page = get(baseUrl, ClientInstallBundle.PAGE_PATH);
+        assertEquals(200, page.statusCode());
+        assertTrue(page.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
+        assertTrue(new String(page.body(), StandardCharsets.UTF_8).contains("Test Server"));
+
+        HttpResponse<byte[]> jar = get(baseUrl, ClientInstallBundle.JAR_PATH);
+        assertEquals(200, jar.statusCode());
+        assertEquals("mod", new String(jar.body(), StandardCharsets.UTF_8));
+        assertEquals("attachment; filename=\"syncificator-0.2.0.jar\"",
+                jar.headers().firstValue("Content-Disposition").orElse(""));
+
+        HttpResponse<byte[]> zip = get(baseUrl, ClientInstallBundle.ZIP_PATH);
+        assertEquals(200, zip.statusCode());
+        assertEquals('P', zip.body()[0]);
+        assertEquals('K', zip.body()[1]);
+        assertEquals("attachment; filename=\"Test-Server-syncificator.zip\"",
+                zip.headers().firstValue("Content-Disposition").orElse(""));
+    }
+
+    @Test
+    void installRoutesOnlyMatchTheirExactPath(@TempDir Path modsDir) throws Exception {
+        Files.writeString(modsDir.resolve("syncificator-0.2.0.jar"), "mod", StandardCharsets.UTF_8);
+        String baseUrl = startServingWithInstallBundle(modsDir);
+
+        assertEquals(404, get(baseUrl, ClientInstallBundle.PAGE_PATH + "s").statusCode());
+        assertEquals(404, get(baseUrl, ClientInstallBundle.JAR_PATH + "/x").statusCode());
+    }
+
+    @Test
+    void installDownloadsAre404WhenTheModJarIsMissing(@TempDir Path modsDir) throws Exception {
+        String baseUrl = startServingWithInstallBundle(modsDir);
+
+        assertEquals(404, get(baseUrl, ClientInstallBundle.JAR_PATH).statusCode());
+        assertEquals(404, get(baseUrl, ClientInstallBundle.ZIP_PATH).statusCode());
+    }
+
+    @Test
+    void noInstallRoutesWithoutABundle(@TempDir Path modsDir) throws Exception {
+        Files.writeString(modsDir.resolve("syncificator-0.2.0.jar"), "mod", StandardCharsets.UTF_8);
+        String baseUrl = startServing(modsDir);
+
+        assertEquals(404, get(baseUrl, ClientInstallBundle.PAGE_PATH).statusCode());
     }
 }

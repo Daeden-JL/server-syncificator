@@ -66,6 +66,31 @@ trusting it.
 `protocolVersion` lets a client detect "this server speaks a manifest format I don't understand"
 and refuse to sync (rather than silently doing something wrong) instead of guessing.
 
+### Getting the mod onto a client in the first place
+
+Syncing can't install the syncificator itself: nothing can put a mod on a client that isn't already
+running one. So the server makes that one manual step as short as it can (`ClientInstallBundle`):
+
+- `GET /daedens-server-syncificator/v1/client` - a small install page (HTML);
+- `GET /daedens-server-syncificator/v1/client.jar` - this loader's current jar, at a URL that doesn't
+  change between versions;
+- `GET /daedens-server-syncificator/v1/client.zip` - that jar under `mods/` plus
+  `config/daedens-server-syncificator-client.json` already pointing at this server (`publicHost`,
+  `httpPort`, the game port, and `serverName` as the server-list name), so a player extracts it into
+  their instance folder and never opens the config screen.
+
+"Current jar" is found in the mods folder by the loader's file-name prefix on every request - the
+same prefix self-update sweeps by - picking the highest version if a just-replaced one is still
+there. Each route answers only its exact path.
+
+When a player joins, the Forge 1.18.2 loader's `JoinInstallPrompt` checks the mod list their client
+sent in Forge's login handshake (which Forge keeps on the connection). If this mod isn't in it - or
+there's no list at all, as with a vanilla client - they get one chat line with a clickable link to
+the install page. The mod still registers no network channel: a channel would make Forge turn away
+clients without it, which are exactly the players this is for. (The 1.20.1 and NeoForge 1.21.1
+loaders serve the same routes once they pass a `ClientInstallBundle`, but don't send the join
+message yet.)
+
 ## Safety: what can and can't be deleted
 
 Every managed file is tracked in `config/pluginsync-managed.json` on the client (filename → sha256
@@ -90,6 +115,8 @@ codebase doesn't know about) byte-for-byte. If the file can't be parsed, nothing
   "publicHost": "play.example.com",
   "autoServeModsFolder": true,
   "selfUpdateEnabled": true,
+  "joinMessageEnabled": true,
+  "publicMinecraftPort": 0,
   "mods": [
     { "fileName": "jei-1.20.1.jar", "source": "MODRINTH", "modrinthVersionId": "abcdEFGH", "side": "BOTH" },
     { "fileName": "server-admin-tools.jar", "source": "DIRECT", "modrinthVersionId": null, "side": "SERVER_ONLY" }
@@ -138,6 +165,16 @@ The server writes this file with an empty `publicHost` the first time it runs, a
 start serving** until an admin fills it in - clients need a reachable address to download from. See
 `ServerLifecycleHandler`. With `autoServeModsFolder` left at its default, `publicHost` is the only
 field that must be set by hand.
+
+### `joinMessageEnabled` (default `true`) and `publicMinecraftPort` (default `0`)
+
+`joinMessageEnabled` controls the chat link sent to players who join without the mod (see "Getting
+the mod onto a client in the first place"). It's only sent while the sync endpoint is running, so
+the link always works.
+
+`publicMinecraftPort` is the game port written into the install zip's client config. `0` means this
+server's own port; set it when players reach the server on a different port than it listens on,
+e.g. through a proxy or a port forward that remaps it.
 
 ### `selfUpdateEnabled` (default `true`) - the server updates itself
 

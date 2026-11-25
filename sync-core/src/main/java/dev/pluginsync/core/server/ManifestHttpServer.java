@@ -11,13 +11,15 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 /**
  * Lightweight companion HTTP server, built entirely on the JDK's own {@code com.sun.net.httpserver}
  * (no extra runtime dependency, safe to embed in a Forge/NeoForge server mod). Serves the sync
- * manifest and raw mod file bytes as the guaranteed direct-download fallback.
+ * manifest and raw mod file bytes as the guaranteed direct-download fallback, and - when given a
+ * {@link ClientInstallBundle} - the install page, jar and zip for players who don't have the mod yet.
  */
 public final class ManifestHttpServer implements AutoCloseable {
 
@@ -25,6 +27,12 @@ public final class ManifestHttpServer implements AutoCloseable {
     private final Path modsDir;
 
     public ManifestHttpServer(String bindAddress, int port, Path modsDir, Supplier<SyncManifest> manifestSupplier) throws IOException {
+        this(bindAddress, port, modsDir, manifestSupplier, null);
+    }
+
+    /** @param installBundle null to serve only the manifest and files, as before */
+    public ManifestHttpServer(String bindAddress, int port, Path modsDir, Supplier<SyncManifest> manifestSupplier,
+                              ClientInstallBundle installBundle) throws IOException {
         this.modsDir = modsDir.toAbsolutePath().normalize();
         this.httpServer = HttpServer.create(new InetSocketAddress(bindAddress, port), 0);
         this.httpServer.setExecutor(Executors.newCachedThreadPool(runnable -> {
@@ -34,6 +42,14 @@ public final class ManifestHttpServer implements AutoCloseable {
         }));
         this.httpServer.createContext("/daedens-server-syncificator/v1/manifest", exchange -> handleManifest(exchange, manifestSupplier));
         this.httpServer.createContext("/daedens-server-syncificator/v1/files/", this::handleFile);
+        if (installBundle != null) {
+            // HttpServer routes to the longest matching context, so client.jar / client.zip never
+            // reach the page handler - but anything else under the page's prefix ("/clientX") would,
+            // which is why each handler checks for its exact path.
+            this.httpServer.createContext(ClientInstallBundle.PAGE_PATH, exchange -> handleInstallPage(exchange, installBundle));
+            this.httpServer.createContext(ClientInstallBundle.JAR_PATH, exchange -> handleInstallJar(exchange, installBundle));
+            this.httpServer.createContext(ClientInstallBundle.ZIP_PATH, exchange -> handleInstallZip(exchange, installBundle));
+        }
     }
 
     public void start() {
@@ -112,6 +128,71 @@ public final class ManifestHttpServer implements AutoCloseable {
         try (OutputStream out = exchange.getResponseBody()) {
             Files.copy(target, out);
         }
+    }
+
+    private void handleInstallPage(HttpExchange exchange, ClientInstallBundle bundle) throws IOException {
+        if (!isGetFor(exchange, ClientInstallBundle.PAGE_PATH)) {
+            return;
+        }
+        byte[] body = bundle.pageHtml().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(200, body.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+
+    private void handleInstallJar(HttpExchange exchange, ClientInstallBundle bundle) throws IOException {
+        if (!isGetFor(exchange, ClientInstallBundle.JAR_PATH)) {
+            return;
+        }
+        Optional<Path> jar = bundle.currentJar();
+        if (jar.isEmpty()) {
+            sendError(exchange, 404, "Not Found");
+            return;
+        }
+        exchange.getResponseHeaders().add("Content-Type", "application/java-archive");
+        exchange.getResponseHeaders().add("Content-Disposition", attachment(jar.get().getFileName().toString()));
+        exchange.sendResponseHeaders(200, Files.size(jar.get()));
+        try (OutputStream out = exchange.getResponseBody()) {
+            Files.copy(jar.get(), out);
+        }
+    }
+
+    private void handleInstallZip(HttpExchange exchange, ClientInstallBundle bundle) throws IOException {
+        if (!isGetFor(exchange, ClientInstallBundle.ZIP_PATH)) {
+            return;
+        }
+        Optional<Path> jar = bundle.currentJar();
+        if (jar.isEmpty()) {
+            sendError(exchange, 404, "Not Found");
+            return;
+        }
+        byte[] body = bundle.buildZip(jar.get());
+        exchange.getResponseHeaders().add("Content-Type", "application/zip");
+        exchange.getResponseHeaders().add("Content-Disposition", attachment(bundle.zipFileName()));
+        exchange.sendResponseHeaders(200, body.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+
+    /** Sends the error itself and returns false unless this is a GET for exactly {@code path}. */
+    private boolean isGetFor(HttpExchange exchange, String path) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendError(exchange, 405, "Method Not Allowed");
+            return false;
+        }
+        if (!path.equals(exchange.getRequestURI().getPath())) {
+            sendError(exchange, 404, "Not Found");
+            return false;
+        }
+        return true;
+    }
+
+    /** Jar names never contain quotes (they're plain mods-folder file names), but keep the header well-formed regardless. */
+    private static String attachment(String fileName) {
+        return "attachment; filename=\"" + fileName.replace("\"", "") + "\"";
     }
 
     private void sendError(HttpExchange exchange, int code, String message) throws IOException {

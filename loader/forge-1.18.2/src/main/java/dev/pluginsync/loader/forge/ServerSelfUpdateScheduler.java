@@ -26,7 +26,8 @@ final class ServerSelfUpdateScheduler {
 
     private static final String GITHUB_OWNER = "Daeden-JL";
     private static final String GITHUB_REPO = "server-syncificator";
-    private static final String JAR_NAME_PREFIX = "daedens-server-syncificator-forge-1.18.2-";
+    /** Also how {@code ClientInstallBundle} finds the jar to hand out, so it must match the built file name. */
+    static final String JAR_NAME_PREFIX = "daedens-server-syncificator-forge-1.18.2-";
     private static final long CHECK_INTERVAL_HOURS = 24;
 
     private static final Logger LOGGER = Logger.getLogger("daedens_server_syncificator");
