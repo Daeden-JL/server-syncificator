@@ -35,6 +35,19 @@ public final class ServerConfig {
      * clients pick it up the same way they pick up any other updated mod.
      */
     private boolean selfUpdateEnabled = true;
+    /**
+     * When true (the default), a player who joins without this mod gets a chat message with a
+     * clickable link to the install page this server hosts - see
+     * {@link dev.pluginsync.core.server.ClientInstallBundle}. Only sent to players whose client didn't
+     * report the mod, and only while the sync endpoint is actually running.
+     */
+    private boolean joinMessageEnabled = true;
+    /**
+     * Game port written into the client config of the install zip. {@code 0} (the default) means
+     * "this server's own port"; set it when players reach the server on a different port than it
+     * listens on, e.g. behind a proxy or a port forward that remaps it.
+     */
+    private int publicMinecraftPort = 0;
     private List<ServerModConfigEntry> mods = new ArrayList<>();
 
     public String serverName() {
@@ -63,6 +76,14 @@ public final class ServerConfig {
 
     public boolean selfUpdateEnabled() {
         return selfUpdateEnabled;
+    }
+
+    public boolean joinMessageEnabled() {
+        return joinMessageEnabled;
+    }
+
+    public int publicMinecraftPort() {
+        return publicMinecraftPort;
     }
 
     public List<ServerModConfigEntry> mods() {

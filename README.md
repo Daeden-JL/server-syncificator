@@ -14,8 +14,10 @@ This repository currently ships:
   manifest fetch/serve, diffing, hashing, downloading, a hand-rolled `servers.dat` NBT editor, a JVM
   relaunch helper, and a GitHub-releases self-update checker for the server. It has no
   Minecraft/Forge/NeoForge dependency and is fully unit tested (`./gradlew :sync-core:test`).
-- **`loader/forge-1.20.1`** and **`loader/neoforge-1.21.1`** - thin per-loader adapters (client GUI
-  screen + server startup hook) that wire `sync-core` into an actual mod.
+- **`loader/forge-1.20.1`**, **`loader/forge-1.18.2`** and **`loader/neoforge-1.21.1`** - thin per-loader
+  adapters (client GUI screen + server startup hook) that wire `sync-core` into an actual mod. The
+  1.18.2 jar bundles its own relocated Gson, because Minecraft 1.18.2's Gson (2.8.9) can't read the
+  records `sync-core` stores.
 
 CurseForge support is deliberately deferred (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) -
 the manifest/download-URL format is provider-agnostic, so it's a matter of adding a new resolver
@@ -37,7 +39,7 @@ see [docs/ADDING_A_LOADER_VERSION.md](docs/ADDING_A_LOADER_VERSION.md).
 ## Quick start
 
 1. **Server**: drop the built `daedens-server-syncificator-forge-1.20.1.jar` (or
-   `-neoforge-1.21.1.jar`) into the server's `mods` folder and start it once. It writes
+   `-forge-1.18.2.jar` / `-neoforge-1.21.1.jar`) into the server's `mods` folder and start it once. It writes
    `config/daedens-server-syncificator-server.json` and then refuses to actually start serving
    until you fill in `publicHost` - see
    [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#server-config) for the format.
@@ -57,7 +59,13 @@ see [docs/ADDING_A_LOADER_VERSION.md](docs/ADDING_A_LOADER_VERSION.md).
    `"selfUpdateEnabled": false` to turn this off. See
    [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#selfupdateenabled-default-true---the-server-updates-itself).
 2. Restart the server. It now serves a manifest on `http://<publicHost>:<httpPort>/daedens-server-syncificator/v1/manifest`.
-3. **Client**: put the matching mod jar in the client's `mods` folder and launch once. The mod
+3. **Client**: the server hosts an install page at
+   `http://<publicHost>:<httpPort>/daedens-server-syncificator/v1/client`, with a zip that holds the
+   jar and a config already pointing at the server - extract it into the instance folder and skip
+   the rest of this step. On Forge 1.18.2, players who join without the mod get a clickable link to
+   that page in chat (`"joinMessageEnabled": false` turns it off).
+
+   Or by hand: put the matching mod jar in the client's `mods` folder and launch once. The mod
    writes `config/daedens-server-syncificator-client.json` and stays idle until you point it at a
    server, either by editing that file or in-game via **Mods > Daeden's Server Syncificator >
    Config**:
@@ -77,6 +85,7 @@ see [docs/ADDING_A_LOADER_VERSION.md](docs/ADDING_A_LOADER_VERSION.md).
 ```
 sync-core/                      loader-agnostic sync engine
 loader/forge-1.20.1/            Forge adapter (built/tested in CI, see note above)
+loader/forge-1.18.2/            Forge 1.18.2 adapter (shades + relocates Gson; see its build.gradle)
 loader/neoforge-1.21.1/         NeoForge adapter (built/tested in CI, see note above)
 .github/workflows/build.yml     CI: builds + tests all of the above on every push/PR
 docs/
